@@ -6,6 +6,7 @@ import { SAMPLE_BILLS } from './sampleBills';
 import { classifyDocument } from './documentClassifierService';
 import { matchAgency } from './agencyMatcherService';
 import { safeFetch } from './networkClient';
+import { scanBillOfflineWithPaddleOcr } from './offlineOcrService';
 
 export async function processBillImages(
   images: string[],
@@ -18,6 +19,17 @@ export async function processBillImages(
   if (sampleHint && sampleHint.previewData) {
     const enriched = await enrichExtractedData(sampleHint.previewData, registeredAgencies);
     return { success: true, data: enriched };
+  }
+
+  // If device is offline, run local PaddleOCR directly without waiting on network
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    try {
+      const offlineData = await scanBillOfflineWithPaddleOcr(images, registeredAgencies, selectablePdfText);
+      const enriched = await enrichExtractedData(offlineData, registeredAgencies);
+      return { success: true, data: enriched };
+    } catch (offlineErr: any) {
+      console.warn('Offline PaddleOCR failed while device offline:', offlineErr?.message);
+    }
   }
 
   try {
@@ -45,13 +57,22 @@ export async function processBillImages(
     }
     return { success: true, data: processedData };
   } catch (err: any) {
-    console.warn('Backend OCR call failed, evaluating fallback:', err.message);
+    console.warn('Backend OCR call failed, evaluating offline PaddleOCR fallback:', err.message);
 
     // Check if the image resembles one of our sample bills for robust testing
     const fallbackSample = sampleHint || findMatchingSample(images[0]);
     if (fallbackSample) {
       const enriched = await enrichExtractedData(fallbackSample.previewData, registeredAgencies);
       return { success: true, data: enriched };
+    }
+
+    // Run local offline PaddleOCR before falling back to manual entry template
+    try {
+      const offlineData = await scanBillOfflineWithPaddleOcr(images, registeredAgencies, selectablePdfText);
+      const enriched = await enrichExtractedData(offlineData, registeredAgencies);
+      return { success: true, data: enriched };
+    } catch (offlineErr: any) {
+      console.warn('Offline PaddleOCR fallback failed:', offlineErr?.message);
     }
 
     // Generate a structured review template with NOT DETECTED placeholders

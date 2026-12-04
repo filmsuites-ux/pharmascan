@@ -56,13 +56,17 @@ export const ShareApkModal: React.FC<ShareApkModalProps> = ({ isOpen, onClose })
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isInstalled, setIsInstalled] = useState<boolean>(false);
 
-  // Real publicly accessible deployment URL (from metadata)
-  const deployedPublicUrl = 'https://ais-pre-ua4pxoz4fpxwtcdt6puo6s-514190747067.asia-southeast1.run.app';
+  // Real publicly accessible deployment URL (GitHub Pages)
+  const deployedPublicUrl = 'https://filmsuites-ux.github.io/pharmascan/';
 
   // Always use the real public HTTPS URL so other phones can actually connect
-  const installationUrl = typeof window !== 'undefined' && window.location.origin.includes('run.app')
-    ? window.location.origin
-    : deployedPublicUrl;
+  const installationUrl =
+    typeof window !== 'undefined' &&
+    (window.location.origin.includes('github.io') || window.location.origin.includes('run.app'))
+      ? `${window.location.origin}${window.location.pathname.replace(/\/$/, '')}/`
+      : deployedPublicUrl;
+
+  const staticApkUrl = './downloads/PharmaScan.apk';
 
   const pwabuilderUrl = `https://www.pwabuilder.com/?site=${encodeURIComponent(installationUrl)}`;
 
@@ -91,12 +95,32 @@ export const ShareApkModal: React.FC<ShareApkModalProps> = ({ isOpen, onClose })
     setLoading(true);
     setShareFeedback(null);
     try {
-      const res = await safeFetch<ApkStatus>('/api/apk/status', { timeoutMs: 6000 });
-      if (res.data) {
+      const res = await safeFetch<ApkStatus>('/api/apk/status', { timeoutMs: 4000 });
+      if (res.data?.hasApk) {
         setStatus(res.data);
+        return;
+      }
+    } catch {
+      // Server endpoint unavailable (e.g. static GitHub Pages or Capacitor app); fall back to static APK
+    }
+
+    try {
+      const headRes = await fetch(staticApkUrl, { method: 'HEAD' });
+      if (headRes.ok) {
+        const sizeBytes = Number(headRes.headers.get('content-length') || '0');
+        setStatus({
+          hasApk: true,
+          filename: 'PharmaScan.apk',
+          sizeBytes,
+          sizeMb: Number((sizeBytes / (1024 * 1024)).toFixed(2)),
+          path: staticApkUrl,
+          projectType: 'capacitor-android',
+          serverEnvironmentSupportsBuild: false,
+          environmentNotice: 'Static APK hosted for direct download & sharing.',
+        });
       }
     } catch (err: any) {
-      console.warn('Could not query APK status:', err);
+      console.warn('Could not query static APK status:', err);
     } finally {
       setLoading(false);
     }
@@ -126,8 +150,11 @@ export const ShareApkModal: React.FC<ShareApkModalProps> = ({ isOpen, onClose })
     setShareFeedback(null);
 
     try {
-      // Fetch the real binary APK blob from server
-      const res = await fetch('/api/apk/download');
+      // Fetch the real binary APK blob from static hosting or server
+      const downloadUrl = status.path?.startsWith('./') || status.path?.startsWith('http')
+        ? status.path
+        : '/api/apk/download';
+      const res = await fetch(downloadUrl);
       if (!res.ok) throw new Error('Failed to retrieve APK file from server storage');
 
       const blob = await res.blob();
@@ -188,7 +215,15 @@ export const ShareApkModal: React.FC<ShareApkModalProps> = ({ isOpen, onClose })
       });
       return;
     }
-    window.location.href = '/api/apk/download';
+    const downloadUrl = status.path?.startsWith('./') || status.path?.startsWith('http')
+      ? status.path
+      : '/api/apk/download';
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = status.filename || 'PharmaScan.apk';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   // 2. Share Installation Link via WhatsApp or Share Sheet
