@@ -19,12 +19,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
-  DEFAULT_GOOGLE_USER,
-  MASTER_ADMIN_PHONE,
   DEFAULT_SHOP_NAME,
-  loginWithGoogle,
   loginWithPhoneOtp,
+  loginOfflineLocal,
   sendOtpToPhone,
+  sendOtpToEmail,
+  loginWithEmailOtp,
 } from '../../services/authService';
 import {
   checkForAvailableBackup,
@@ -43,19 +43,22 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
   // Mode selection: 'phone' (Default & Recommended) vs 'google'
   const [authMode, setAuthMode] = useState<'phone' | 'google'>('phone');
 
-  // Phone & OTP states
-  const [phone, setPhone] = useState<string>(MASTER_ADMIN_PHONE);
-  const [shopName, setShopName] = useState<string>(DEFAULT_SHOP_NAME);
-  const [ownerName, setOwnerName] = useState<string>('Jaya Vardhan (Owner)');
+  // Phone & OTP states (never pre-fill real personal credentials)
+  const [phone, setPhone] = useState<string>('');
+  const [shopName, setShopName] = useState<string>('');
+  const [ownerName, setOwnerName] = useState<string>('');
   const [otpCode, setOtpCode] = useState<string>('');
   const [isOtpSent, setIsOtpSent] = useState<boolean>(false);
   const [smsDeliveryInfo, setSmsDeliveryInfo] = useState<string | null>(null);
   const [otpCountDown, setOtpCountDown] = useState<number>(0);
 
-  // Google Sign-In states
-  const [selectedEmail, setSelectedEmail] = useState<string>(DEFAULT_GOOGLE_USER.email);
-  const [isCustomEmail, setIsCustomEmail] = useState<boolean>(false);
+  // Email OTP Sign-In states
+  const [selectedEmail, setSelectedEmail] = useState<string>('');
+  const [isCustomEmail, setIsCustomEmail] = useState<boolean>(true);
   const [customInputEmail, setCustomInputEmail] = useState<string>('');
+  const [emailOtpCode, setEmailOtpCode] = useState<string>('');
+  const [isEmailOtpSent, setIsEmailOtpSent] = useState<boolean>(false);
+  const [emailOtpInfo, setEmailOtpInfo] = useState<string | null>(null);
 
   // General loading & error states
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
@@ -132,10 +135,38 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
   };
 
   // Google Sign-In handler
+  const handleSendEmailOtp = async () => {
+    const finalEmail = (isCustomEmail ? customInputEmail.trim() : selectedEmail).trim();
+    if (!finalEmail || !finalEmail.includes('@')) {
+      setAuthError('Please enter a valid email address.');
+      return;
+    }
+
+    setAuthError(null);
+    setIsSigningIn(true);
+    try {
+      const res = await sendOtpToEmail(finalEmail);
+      setIsSigningIn(false);
+      setIsEmailOtpSent(true);
+      setEmailOtpInfo(res.message);
+    } catch (err: any) {
+      setIsSigningIn(false);
+      setAuthError(err.message || 'Failed to send Email OTP.');
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     const finalEmail = (isCustomEmail ? customInputEmail.trim() : selectedEmail).trim();
     if (!finalEmail || !finalEmail.includes('@')) {
       setAuthError('Please enter a valid Google email address.');
+      return;
+    }
+    if (!isEmailOtpSent) {
+      await handleSendEmailOtp();
+      return;
+    }
+    if (!emailOtpCode || emailOtpCode.trim().length < 6) {
+      setAuthError('Please enter the 6-digit OTP sent to your email.');
       return;
     }
 
@@ -143,10 +174,7 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
     setIsSigningIn(true);
 
     try {
-      const session = await loginWithGoogle({
-        email: finalEmail,
-        name: finalEmail === DEFAULT_GOOGLE_USER.email ? DEFAULT_GOOGLE_USER.name : finalEmail.split('@')[0],
-      });
+      const session = await loginWithEmailOtp(finalEmail, emailOtpCode);
 
       setIsCheckingBackup(true);
       let backupCheck: CheckBackupResult = { hasBackup: false };
@@ -344,11 +372,6 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
                       <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
                       <span>Owner Mobile Number</span>
                     </label>
-                    {phone.replace(/\D/g, '') === MASTER_ADMIN_PHONE && (
-                      <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                        👑 MASTER ADMIN
-                      </span>
-                    )}
                   </div>
 
                   <div className="flex gap-2">
@@ -438,67 +461,42 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
               </div>
             )}
 
-            {/* TAB 2: Google Sign-In Flow */}
+            {/* TAB 2: Email OTP Sign-In Flow */}
             {authMode === 'google' && (
               <div className="space-y-4 animate-in fade-in duration-200">
-                {/* Default Master Admin Account */}
-                <div
-                  onClick={() => {
-                    setSelectedEmail(DEFAULT_GOOGLE_USER.email);
-                    setIsCustomEmail(false);
-                  }}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
-                    !isCustomEmail && selectedEmail === DEFAULT_GOOGLE_USER.email
-                      ? 'bg-sky-950/40 border-sky-500 text-white shadow-sm'
-                      : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-full bg-slate-800 flex items-center justify-center border border-slate-700 font-bold text-sky-400 text-sm">
-                      G
-                    </div>
-                    <div>
-                      <div className="font-bold text-xs text-white">
-                        {DEFAULT_GOOGLE_USER.name}
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono">
-                        {DEFAULT_GOOGLE_USER.email}
-                      </div>
-                    </div>
-                  </div>
-                  {!isCustomEmail && (
-                    <CheckCircle2 className="w-4 h-4 text-sky-400" />
-                  )}
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="yourname@gmail.com"
+                    value={customInputEmail}
+                    onChange={(e) => {
+                      setCustomInputEmail(e.target.value);
+                      setSelectedEmail(e.target.value);
+                      setIsCustomEmail(true);
+                    }}
+                    className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs outline-none focus:border-sky-500 transition-colors"
+                  />
                 </div>
 
-                {/* Option to use different Google Account */}
-                <div
-                  onClick={() => setIsCustomEmail(true)}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer text-xs ${
-                    isCustomEmail
-                      ? 'bg-sky-950/40 border-sky-500 text-white'
-                      : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span>Sign in with another Google account</span>
-                    {isCustomEmail && (
-                      <CheckCircle2 className="w-4 h-4 text-sky-400" />
+                {isEmailOtpSent && (
+                  <div className="space-y-2 p-3 bg-slate-950 border border-sky-500/40 rounded-xl">
+                    {emailOtpInfo && (
+                      <p className="text-[11px] text-emerald-400 font-medium">{emailOtpInfo}</p>
                     )}
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="Enter 6-digit Email OTP"
+                      value={emailOtpCode}
+                      onChange={(e) => setEmailOtpCode(e.target.value.replace(/\D/g, ''))}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs font-mono tracking-widest outline-none focus:ring-1 focus:ring-sky-500"
+                    />
                   </div>
-
-                  {isCustomEmail && (
-                    <div className="mt-3" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="email"
-                        placeholder="yourname@gmail.com"
-                        value={customInputEmail}
-                        onChange={(e) => setCustomInputEmail(e.target.value)}
-                        className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs outline-none focus:ring-1 focus:ring-sky-500"
-                      />
-                    </div>
-                  )}
-                </div>
+                )}
 
                 <button
                   type="button"
@@ -509,29 +507,13 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
                   {isSigningIn || isCheckingBackup ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin text-slate-900" />
-                      <span>Connecting Google Account...</span>
+                      <span>{isEmailOtpSent ? 'Verifying Email OTP...' : 'Sending Email OTP...'}</span>
                     </>
                   ) : (
                     <>
-                      <svg className="w-4 h-4" viewBox="0 0 24 24">
-                        <path
-                          fill="#4285F4"
-                          d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.34 24 12 24z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 10.03 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
-                        />
-                        <path
-                          fill="#EA4335"
-                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                        />
-                      </svg>
-                      <span className="font-extrabold tracking-wide">Sign in with Google</span>
+                      <span className="font-extrabold tracking-wide">
+                        {isEmailOtpSent ? 'Verify Email OTP & Sign In' : 'Send OTP to Email'}
+                      </span>
                     </>
                   )}
                 </button>
@@ -545,18 +527,29 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
               </div>
             )}
 
-            {/* Security Guarantee */}
-            <div className="pt-2 border-t border-slate-800/80 space-y-1.5 text-[11px] text-slate-400">
-              <div className="flex items-center gap-2">
-                <WifiOff className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>
-                  <strong>100% Offline Capable:</strong> Local IndexedDB database keeps working without internet.
-                </span>
-              </div>
+            {/* Offline Local Mode + Security Guarantee */}
+            <div className="pt-2 border-t border-slate-800/80 space-y-2.5 text-[11px] text-slate-400">
+              <button
+                type="button"
+                onClick={() => {
+                  const offlineSession = loginOfflineLocal({
+                    shopName: shopName.trim() || undefined,
+                    ownerName: ownerName.trim() || undefined,
+                  });
+                  onAuthenticated(offlineSession);
+                }}
+                className="w-full py-2.5 bg-slate-800/80 hover:bg-slate-800 text-slate-200 font-semibold text-xs rounded-xl border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <WifiOff className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Continue Offline (Local IndexedDB Mode)</span>
+              </button>
               <div className="flex items-center gap-2">
                 <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>
-                  <strong>Master Admin Verified:</strong> Mobile number +91 8008856166 has full admin credentials.
+                  <strong>Privacy &amp; Data Isolation:</strong> Your bills and ledgers stay in local IndexedDB unless you explicitly enable cloud backup.{' '}
+                  <a href="./privacy-policy.html" target="_blank" rel="noopener noreferrer" className="text-sky-400 underline">
+                    Privacy Policy
+                  </a>
                 </span>
               </div>
             </div>

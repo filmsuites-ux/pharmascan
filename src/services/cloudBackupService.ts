@@ -14,6 +14,15 @@ import {
 } from '../db/indexedDb';
 import { CloudBackupSummary } from '../types/pharmacy';
 import { safeFetch } from './networkClient';
+import { getAuthToken } from './authService';
+
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = getAuthToken();
+  return {
+    ...(extra || {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
 
 const BACKUP_CACHE_KEY = 'pharmascan_cloud_backup_cache';
 
@@ -100,7 +109,7 @@ export async function performCloudBackup(userEmail: string): Promise<CloudBackup
     try {
       const response = await safeFetch<{ success: boolean }>('/api/cloud-backup/save', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           userEmail,
           backupData: fullPayload,
@@ -154,6 +163,7 @@ export async function checkForAvailableBackup(userEmail: string): Promise<CheckB
     const res = await safeFetch<{ hasBackup: boolean; backup?: any }>(
       `/api/cloud-backup/latest?email=${encodeURIComponent(userEmail)}`,
       {
+        headers: buildAuthHeaders(),
         timeoutMs: 5000,
         maxRetries: 1,
         retryDelayMs: 400,

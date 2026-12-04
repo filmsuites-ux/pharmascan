@@ -101,28 +101,28 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <>
-      <header className="spatial-dock sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center justify-between h-16 gap-3">
+      <header className="spatial-dock sticky top-0 z-40 w-full overflow-x-hidden">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 w-full">
+          <div className="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-3 min-w-0">
             {/* Left: Brand Identity & Shop Name */}
-            <div className="flex items-center gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
               <div
                 onClick={() => onNavigate('dashboard')}
-                className="flex items-center gap-2.5 cursor-pointer group"
+                className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group"
               >
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/25 border border-sky-400/30 group-hover:scale-105 transition-transform">
-                  <Pill className="w-5 h-5 text-white rotate-45 stroke-[2.2]" />
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-sky-500 via-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/25 border border-sky-400/30 group-hover:scale-105 transition-transform shrink-0">
+                  <Pill className="w-4 h-4 sm:w-5 sm:h-5 text-white rotate-45 stroke-[2.2]" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-white font-black text-lg tracking-tight">
+                    <span className="text-white font-black text-base sm:text-lg tracking-tight">
                       Pharma<span className="text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-teal-300">Scan</span>
                     </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/25 uppercase tracking-wider">
+                    <span className="hidden sm:inline text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/25 uppercase tracking-wider">
                       Spatial
                     </span>
                   </div>
-                  <div className="text-[10px] text-slate-400 font-medium">
+                  <div className="hidden sm:block text-[10px] text-slate-400 font-medium">
                     Pharmacy Intelligence &amp; Ledger
                   </div>
                 </div>
@@ -173,7 +173,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </nav>
 
             {/* Right: Search, Notifications & THE PROMINENT "SCAN BILL" BUTTON */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               {/* Global Search Trigger */}
               <button
                 onClick={() => setShowSearch(true)}
@@ -218,7 +218,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {onOpenCloudBackup && (
                 <button
                   onClick={onOpenCloudBackup}
-                  className="px-2.5 py-1.5 bg-slate-900/70 hover:bg-slate-800/80 text-slate-300 hover:text-white rounded-xl border border-white/10 hover:border-teal-400/40 transition-all flex items-center gap-1.5 text-xs cursor-pointer group shadow-sm"
+                  className="hidden sm:flex px-2.5 py-1.5 bg-slate-900/70 hover:bg-slate-800/80 text-slate-300 hover:text-white rounded-xl border border-white/10 hover:border-teal-400/40 transition-all items-center gap-1.5 text-xs cursor-pointer group shadow-sm"
                   title="Google Account & Cloud Backup"
                 >
                   <Cloud className="w-4 h-4 text-teal-400 group-hover:scale-110 transition-transform" />
@@ -232,7 +232,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {onOpenShareApk && (
                 <button
                   onClick={onOpenShareApk}
-                  className="px-2.5 py-1.5 bg-slate-900/70 hover:bg-slate-800/80 text-slate-300 hover:text-white rounded-xl border border-white/10 hover:border-sky-400/40 transition-all flex items-center gap-1.5 text-xs cursor-pointer group shadow-sm"
+                  className="hidden sm:flex px-2.5 py-1.5 bg-slate-900/70 hover:bg-slate-800/80 text-slate-300 hover:text-white rounded-xl border border-white/10 hover:border-sky-400/40 transition-all items-center gap-1.5 text-xs cursor-pointer group shadow-sm"
                   title="Download & Share APK / Multi-Device App"
                 >
                   <Smartphone className="w-4 h-4 text-sky-400 group-hover:scale-110 transition-transform" />
@@ -246,7 +246,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {onOpenDatabaseReset && (
                 <button
                   onClick={onOpenDatabaseReset}
-                  className="px-2 py-1.5 bg-slate-900/70 hover:bg-slate-800/80 text-slate-400 hover:text-amber-400 rounded-xl border border-white/10 hover:border-amber-500/30 transition-all flex items-center gap-1.5 text-xs cursor-pointer group"
+                  className="hidden sm:flex px-2 py-1.5 bg-slate-900/70 hover:bg-slate-800/80 text-slate-400 hover:text-amber-400 rounded-xl border border-white/10 hover:border-amber-500/30 transition-all items-center gap-1.5 text-xs cursor-pointer group"
                   title="Reset Database & Clean Start"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-amber-400/80 group-hover:-rotate-90 transition-transform" />
@@ -256,13 +256,13 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               )}
 
-              {/* Master Admin Portal Trigger (Visible for 8008856166 or isMasterAdmin) */}
-              {(currentUser?.isMasterAdmin || currentUser?.phone === '8008856166') && onOpenMasterAdmin && (
+              {/* Master Admin Portal Trigger */}
+              {currentUser?.isMasterAdmin && onOpenMasterAdmin && (
                 <button
                   type="button"
                   onClick={onOpenMasterAdmin}
                   className="px-2.5 py-1.5 bg-gradient-to-r from-amber-500/20 to-yellow-500/20 hover:from-amber-500/30 hover:to-yellow-500/30 text-amber-300 hover:text-white rounded-xl border border-amber-500/40 transition-all flex items-center gap-1.5 text-xs cursor-pointer shadow-sm shadow-amber-950/40"
-                  title="Master Admin Super Portal (+91 8008856166)"
+                  title="Admin Portal"
                 >
                   <Crown className="w-3.5 h-3.5 text-amber-400" />
                   <span className="hidden sm:inline text-[11px] font-black tracking-wide text-amber-200">
@@ -275,7 +275,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {onLogout && (
                 <button
                   onClick={onLogout}
-                  className="px-2.5 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-white rounded-xl border border-rose-500/30 hover:border-rose-400/60 transition-all flex items-center gap-1.5 text-xs cursor-pointer group shadow-sm shadow-rose-950/40"
+                  className="hidden sm:flex px-2.5 py-1.5 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 hover:text-white rounded-xl border border-rose-500/30 hover:border-rose-400/60 transition-all items-center gap-1.5 text-xs cursor-pointer group shadow-sm shadow-rose-950/40"
                   title="Logout from Pharmacy Session"
                 >
                   <LogOut className="w-3.5 h-3.5 text-rose-400 group-hover:scale-110 transition-transform" />
@@ -290,7 +290,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {/* ============================================================== */}
               <button
                 onClick={onOpenScanner}
-                className="px-4 py-2 bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-sky-500/25 flex items-center gap-2 transition-all transform active:scale-95 border border-sky-300/40 cursor-pointer"
+                className="px-3 sm:px-4 py-1.5 sm:py-2 bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-lg shadow-sky-500/25 flex items-center gap-1.5 sm:gap-2 transition-all transform active:scale-95 border border-sky-300/40 cursor-pointer shrink-0"
               >
                 <Camera className="w-4 h-4 stroke-[2.5]" />
                 <span className="hidden sm:inline">SCAN BILL</span>

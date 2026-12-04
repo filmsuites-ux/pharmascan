@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PharmaScan Privacy Policy &amp; Data Deletion</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #030a14; color: #e2e8f0; max-width: 780px; margin: 0 auto; padding: 32px 20px; line-height: 1.6; }
+      h1, h2 { color: #38bdf8; }
+      a { color: #38bdf8; }
+      .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 20px; margin: 20px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>PharmaScan Privacy Policy</h1>
+    <p><strong>Effective Date:</strong> December 4, 2026</p>
+    <p>PharmaScan is a B2B pharmacy purchase bill scanner, distributor ledger, and inventory expiry management application.</p>
+
+    <div class="card">
+      <h2>1. Data We Process</h2>
+      <ul>
+        <li><strong>Camera &amp; Bill Images:</strong> Used solely to scan and extract pharmacy purchase invoices and payment receipts. Offline OCR runs locally on your device using PaddleOCR. When online AI OCR is enabled, bill images are sent over HTTPS to the configured OCR API solely for text extraction and are not retained.</li>
+        <li><strong>Account Identifiers:</strong> Optional phone number or email address used for OTP sign-in and encrypted/authenticated cloud backup.</li>
+        <li><strong>Pharmacy Ledger Data:</strong> Supplier names, GSTINs, invoice totals, medicine stock, and payment records are stored locally on your device in IndexedDB.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>2. Data Sharing &amp; Storage</h2>
+      <p>We do not sell or share your pharmacy or financial data with third-party advertisers. Cloud backups are only uploaded when you explicitly sign in and trigger backup sync.</p>
+    </div>
+
+    <div class="card" id="delete-account">
+      <h2>3. Account &amp; Data Deletion</h2>
+      <p>You can permanently delete all local pharmacy data at any time using the <strong>Reset / Delete Data</strong> option inside the app navigation bar. If you signed in with OTP and used Cloud Backup, you may delete your server-side backup and account records via the in-app account deletion option (<code>POST /api/auth/delete-account</code>) or by contacting support.</p>
+    </div>
+  </body>
+</html>

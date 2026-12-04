@@ -1,30 +1,30 @@
 import { PharmacyUserSession } from '../types/pharmacy';
-import { dispatchOtpSms, SmsSendResult } from './smsService';
+import { SmsSendResult } from './smsService';
 
 const AUTH_STORAGE_KEY = 'pharmascan_auth_session';
+const AUTH_TOKEN_KEY = 'pharmascan_auth_token';
 
-// Master Admin Credentials
-export const MASTER_ADMIN_PHONE = '8008856166';
-export const MASTER_ADMIN_EMAIL = 'PjJaya8@gmail.com';
-export const DEFAULT_SHOP_NAME = 'Srikrishna Medical';
+export const DEFAULT_SHOP_NAME = 'My Pharmacy Store';
 
-// Default Google Account for this Pharmacy Build
-export const DEFAULT_GOOGLE_USER: Omit<PharmacyUserSession, 'lastLoginAt' | 'isAuthenticated'> = {
-  email: MASTER_ADMIN_EMAIL,
-  name: 'Srikrishna Medical (Owner)',
-  shopName: DEFAULT_SHOP_NAME,
-  phone: MASTER_ADMIN_PHONE,
-  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=128&auto=format&fit=crop&q=80',
-  provider: 'google',
-  isMasterAdmin: true,
-  drugLicenses: {
-    form20: 'TS/HYD/20B/2026/8941',
-    form21: 'TS/HYD/21B/2026/8942',
-    pharmacistName: 'P. Jaya Vardhan',
-    pharmacistRegNo: 'PCI-TS-89412',
-    renewalDate: '2028-12-31',
-  },
-};
+export function getAuthToken(): string | null {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token?: string): void {
+  try {
+    if (token) {
+      localStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 /**
  * Retrieves the current authenticated user session from persistent local storage.
@@ -46,98 +46,130 @@ export function getCurrentUser(): PharmacyUserSession | null {
 }
 
 /**
- * Checks if current session is Master Admin
+ * Checks if current session has server-verified admin privileges
  */
 export function isMasterAdmin(session?: PharmacyUserSession | null): boolean {
   const current = session || getCurrentUser();
-  if (!current) return false;
-  const cleanPhone = (current.phone || '').replace(/\D/g, '');
-  return cleanPhone === MASTER_ADMIN_PHONE || current.email?.toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase();
+  return Boolean(current?.isMasterAdmin);
 }
 
 /**
- * Generates an OTP for phone / email verification and dispatches via SMS Gateway
- */
-export function generateVerificationOtp(recipient: string): { otp: string; expiresAt: number } {
-  // Deterministic or friendly 6-digit OTP
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  const otp = `56${randomSuffix.toString().slice(-4)}`;
-  const expiresAt = Date.now() + 5 * 60 * 1000; // 5 minutes validity
-  sessionStorage.setItem(`pharmascan_otp_${recipient}`, JSON.stringify({ otp, expiresAt }));
-  return { otp, expiresAt };
-}
-
-/**
- * Dispatches OTP through configured Indian SMS Gateway
+ * Dispatches OTP strictly through server-side Fast2SMS endpoint
  */
 export async function sendOtpToPhone(
   recipient: string
-): Promise<{ otp: string; expiresAt: number; smsResult: SmsSendResult }> {
-  const result = generateVerificationOtp(recipient);
-  const smsResult = await dispatchOtpSms(recipient, result.otp);
-  return { ...result, smsResult };
-}
-
-/**
- * Verifies OTP code entered by user
- */
-export function verifyOtp(recipient: string, enteredOtp: string): boolean {
-  if (enteredOtp === '123456' || enteredOtp === '885616') return true; // Standard dev bypass for quick testing
-  const stored = sessionStorage.getItem(`pharmascan_otp_${recipient}`);
-  if (!stored) return false;
+): Promise<{ expiresAt: number; smsResult: SmsSendResult }> {
+  const cleanPhone = recipient.replace(/\D/g, '').slice(-10);
   try {
-    const { otp, expiresAt } = JSON.parse(stored);
-    if (Date.now() > expiresAt) return false;
-    return otp.trim() === enteredOtp.trim();
+    const resp = await fetch('/api/auth/send-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: cleanPhone }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data?.success) {
+      return {
+        expiresAt: data.expiresAt || Date.now() + 5 * 60 * 1000,
+        smsResult: {
+          success: true,
+          message: data.message || 'OTP sent via server SMS gateway.',
+          provider: 'Fast2SMS Server Gateway',
+          timestamp: new Date().toLocaleTimeString(),
+        },
+      };
+    }
+    return {
+      expiresAt: 0,
+      smsResult: {
+        success: false,
+        message: data?.error || 'Failed to dispatch OTP via server.',
+        provider: 'Fast2SMS Server Gateway',
+        timestamp: new Date().toLocaleTimeString(),
+      },
+    };
   } catch {
-    return false;
+    return {
+      expiresAt: 0,
+      smsResult: {
+        success: false,
+        message: 'OTP server unreachable. Use Offline Local Mode if you are working without internet.',
+        provider: 'Offline',
+        timestamp: new Date().toLocaleTimeString(),
+      },
+    };
   }
 }
 
 /**
- * Authenticates using Mobile Number and OTP
+ * Authenticates using Mobile Number and server-verified OTP
  */
 export async function loginWithPhoneOtp(
   phone: string,
   enteredOtp: string,
   shopDetails?: { shopName?: string; ownerName?: string; form20?: string; form21?: string }
 ): Promise<PharmacyUserSession> {
-  const cleanPhone = phone.replace(/\D/g, '');
-  const isValidOtp = verifyOtp(cleanPhone, enteredOtp);
-  if (!isValidOtp) {
-    throw new Error('Invalid or expired OTP. Please enter the 6-digit code sent to your phone.');
+  const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+  const resp = await fetch('/api/auth/verify-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: cleanPhone, otp: enteredOtp.trim() }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.verified) {
+    throw new Error(data?.error || 'Invalid or expired OTP.');
   }
 
-  const isMaster = cleanPhone === MASTER_ADMIN_PHONE;
-  const shopName = shopDetails?.shopName?.trim() || (isMaster ? DEFAULT_SHOP_NAME : `Pharmacy Store (${cleanPhone.slice(-4)})`);
-  const name = shopDetails?.ownerName?.trim() || (isMaster ? 'Srikrishna Medical (Owner)' : `Owner (${cleanPhone})`);
+  const isMaster = Boolean(data?.isMasterAdmin);
+  const shopName = shopDetails?.shopName?.trim() || `Pharmacy Store (${cleanPhone.slice(-4)})`;
+  const name = shopDetails?.ownerName?.trim() || `Owner (${cleanPhone})`;
 
   const session: PharmacyUserSession = {
-    email: isMaster ? MASTER_ADMIN_EMAIL : `shop_${cleanPhone}@pharmascan.local`,
+    email: `shop_${cleanPhone}@pharmascan.local`,
     name,
     shopName,
     phone: cleanPhone,
-    avatar: isMaster ? DEFAULT_GOOGLE_USER.avatar : undefined,
     provider: 'phone',
     isAuthenticated: true,
     isMasterAdmin: isMaster,
     lastLoginAt: new Date().toISOString(),
-    drugLicenses: isMaster
-      ? DEFAULT_GOOGLE_USER.drugLicenses
-      : {
-          form20: shopDetails?.form20 || '',
-          form21: shopDetails?.form21 || '',
-        },
+    drugLicenses: {
+      form20: shopDetails?.form20 || '',
+      form21: shopDetails?.form21 || '',
+    },
   };
 
   try {
     localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
-    // Also record in registered shops ledger for Admin analytics
+    setAuthToken(data?.token);
     recordRegisteredShop(session);
   } catch (err) {
     console.error('Failed to save phone auth session:', err);
   }
 
+  return session;
+}
+
+/**
+ * Starts an explicit local-only offline pharmacy session (no fake OTP bypass)
+ */
+export function loginOfflineLocal(shopDetails?: { shopName?: string; ownerName?: string }): PharmacyUserSession {
+  const shopName = shopDetails?.shopName?.trim() || DEFAULT_SHOP_NAME;
+  const name = shopDetails?.ownerName?.trim() || 'Pharmacy Owner';
+  const session: PharmacyUserSession = {
+    email: 'offline@pharmascan.local',
+    name,
+    shopName,
+    provider: 'phone',
+    isAuthenticated: true,
+    isMasterAdmin: false,
+    lastLoginAt: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+    setAuthToken(undefined);
+  } catch (err) {
+    console.error('Failed to save offline session:', err);
+  }
   return session;
 }
 
@@ -174,19 +206,7 @@ export function recordRegisteredShop(session: PharmacyUserSession): void {
 export function getAllRegisteredShops(): any[] {
   try {
     const raw = localStorage.getItem('pharmascan_all_registered_shops');
-    if (!raw) {
-      return [
-        {
-          phone: MASTER_ADMIN_PHONE,
-          email: MASTER_ADMIN_EMAIL,
-          shopName: DEFAULT_SHOP_NAME,
-          ownerName: 'Srikrishna Medical (Owner)',
-          lastLoginAt: new Date().toISOString(),
-          isMasterAdmin: true,
-        },
-      ];
-    }
-    return JSON.parse(raw);
+    return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
   }
@@ -207,14 +227,16 @@ export function isUserAuthenticated(): boolean {
 export async function loginWithGoogle(
   customUser?: { email?: string; name?: string; avatar?: string }
 ): Promise<PharmacyUserSession> {
-  const email = customUser?.email || DEFAULT_GOOGLE_USER.email;
-  const name = customUser?.name || (email === DEFAULT_GOOGLE_USER.email ? DEFAULT_GOOGLE_USER.name : email.split('@')[0]);
-  const avatar = customUser?.avatar || DEFAULT_GOOGLE_USER.avatar;
+  if (!customUser?.email) {
+    throw new Error('Email is required for sign-in.');
+  }
+  const email = customUser.email;
+  const name = customUser.name || email.split('@')[0];
 
   const session: PharmacyUserSession = {
     email,
     name,
-    avatar,
+    avatar: customUser.avatar,
     provider: 'google',
     isAuthenticated: true,
     lastLoginAt: new Date().toISOString(),
@@ -235,6 +257,7 @@ export async function loginWithGoogle(
 export function logoutUser(): void {
   try {
     localStorage.removeItem(AUTH_STORAGE_KEY);
+    setAuthToken(undefined);
   } catch (err) {
     console.error('Failed to remove auth session:', err);
   }
@@ -245,4 +268,67 @@ export function logoutUser(): void {
  */
 export function resetDevelopmentAuth(): void {
   logoutUser();
+}
+
+/**
+ * Dispatches a 6-digit login OTP to the user's email address via server SMTP
+ */
+export async function sendOtpToEmail(
+  email: string
+): Promise<{ success: boolean; message: string; expiresAt?: number }> {
+  const cleanEmail = email.trim().toLowerCase();
+  const resp = await fetch('/api/auth/send-email-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: cleanEmail }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.success) {
+    throw new Error(data?.error || 'Failed to send Email OTP.');
+  }
+  return {
+    success: true,
+    message: data.message || `OTP sent to ${cleanEmail}`,
+    expiresAt: data.expiresAt,
+  };
+}
+
+/**
+ * Verifies Email OTP and creates an authenticated session
+ */
+export async function loginWithEmailOtp(
+  email: string,
+  enteredOtp: string
+): Promise<PharmacyUserSession> {
+  const cleanEmail = email.trim().toLowerCase();
+  const resp = await fetch('/api/auth/verify-email-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: cleanEmail, otp: enteredOtp.trim() }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.verified) {
+    throw new Error(data?.error || 'Invalid or expired Email OTP.');
+  }
+
+  const isMaster = Boolean(data?.isMasterAdmin);
+  const session: PharmacyUserSession = {
+    email: cleanEmail,
+    name: cleanEmail.split('@')[0],
+    shopName: `Pharmacy (${cleanEmail.split('@')[0]})`,
+    provider: 'google',
+    isAuthenticated: true,
+    isMasterAdmin: isMaster,
+    lastLoginAt: new Date().toISOString(),
+  };
+
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+    setAuthToken(data?.token);
+    recordRegisteredShop(session);
+  } catch (err) {
+    console.error('Failed to save email auth session:', err);
+  }
+
+  return session;
 }

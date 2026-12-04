@@ -377,7 +377,7 @@ export const ShareApkModal: React.FC<ShareApkModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-slate-800 bg-slate-950/60 px-4 gap-1 overflow-x-auto scrollbar-none shrink-0">
+        <div className="flex flex-wrap border-b border-slate-800 bg-slate-950/60 px-4 gap-1 shrink-0">
           <button
             onClick={() => setActiveTab('DOWNLOAD_SHARE_APK')}
             className={`px-3 py-2.5 text-xs font-semibold border-b-2 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${

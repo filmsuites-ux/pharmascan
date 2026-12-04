@@ -15,7 +15,7 @@ import {
   Check,
 } from 'lucide-react';
 import { PharmacyUserSession } from '../../types/pharmacy';
-import { generateVerificationOtp, verifyOtp } from '../../services/authService';
+import { sendOtpToPhone } from '../../services/authService';
 
 interface ShopLicenseVaultModalProps {
   isOpen: boolean;
@@ -32,14 +32,14 @@ export const ShopLicenseVaultModal: React.FC<ShopLicenseVaultModalProps> = ({
 }) => {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  const [shopName, setShopName] = useState(currentUser?.shopName || 'Srikrishna Medical');
-  const [phone, setPhone] = useState(currentUser?.phone || '8008856166');
+  const [shopName, setShopName] = useState(currentUser?.shopName || '');
+  const [phone, setPhone] = useState(currentUser?.phone || '');
   const [pharmacistName, setPharmacistName] = useState(
-    currentUser?.drugLicenses?.pharmacistName || 'P. Jaya Vardhan'
+    currentUser?.drugLicenses?.pharmacistName || ''
   );
-  const [form20, setForm20] = useState(currentUser?.drugLicenses?.form20 || 'TS/HYD/20B/2026/8941');
-  const [form21, setForm21] = useState(currentUser?.drugLicenses?.form21 || 'TS/HYD/21B/2026/8942');
-  const [regNo, setRegNo] = useState(currentUser?.drugLicenses?.pharmacistRegNo || 'PCI-TS-89412');
+  const [form20, setForm20] = useState(currentUser?.drugLicenses?.form20 || '');
+  const [form21, setForm21] = useState(currentUser?.drugLicenses?.form21 || '');
+  const [regNo, setRegNo] = useState(currentUser?.drugLicenses?.pharmacistRegNo || '');
 
   // OTP state for saving modifications
   const [otpSent, setOtpSent] = useState(false);
@@ -55,18 +55,41 @@ export const ShopLicenseVaultModal: React.FC<ShopLicenseVaultModalProps> = ({
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const handleSendOtp = () => {
-    const cleanPhone = phone.replace(/\D/g, '') || '8008856166';
-    const res = generateVerificationOtp(cleanPhone);
-    setGeneratedOtpDisplay(res.otp);
+  const handleSendOtp = async () => {
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length < 10) {
+      setOtpError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    const res = await sendOtpToPhone(cleanPhone);
+    if (!res.smsResult.success) {
+      setOtpError(res.smsResult.message);
+      return;
+    }
+    setGeneratedOtpDisplay(null);
     setOtpSent(true);
     setOtpError(null);
   };
 
-  const handleSaveWithOtp = () => {
-    const cleanPhone = phone.replace(/\D/g, '') || '8008856166';
-    if (!verifyOtp(cleanPhone, otpValue)) {
-      setOtpError('Invalid OTP code. Please enter the 6-digit code shown.');
+  const handleSaveWithOtp = async () => {
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length < 10 || otpValue.trim().length < 6) {
+      setOtpError('Please enter a valid 6-digit OTP code.');
+      return;
+    }
+    try {
+      const resp = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone, otp: otpValue.trim() }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.verified) {
+        setOtpError(data?.error || 'Invalid or expired OTP code.');
+        return;
+      }
+    } catch {
+      setOtpError('Unable to verify OTP with server.');
       return;
     }
 

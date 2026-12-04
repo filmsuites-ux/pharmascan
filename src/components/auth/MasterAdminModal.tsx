@@ -17,11 +17,7 @@ import {
   Send,
 } from 'lucide-react';
 import { PharmacyUserSession } from '../../types/pharmacy';
-import {
-  MASTER_ADMIN_PHONE,
-  MASTER_ADMIN_EMAIL,
-  getAllRegisteredShops,
-} from '../../services/authService';
+import { getAllRegisteredShops } from '../../services/authService';
 import {
   getSmsGatewayConfig,
   saveSmsGatewayConfig,
@@ -84,7 +80,7 @@ export const MasterAdminModal: React.FC<MasterAdminModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                Restricted to Master Owner: <span className="font-mono text-amber-400 font-bold">+91 {MASTER_ADMIN_PHONE}</span>
+                Restricted to Admin Account: <span className="font-mono text-amber-400 font-bold">{currentUser?.phone ? `+91 ${currentUser.phone}` : currentUser?.email || 'Verified Admin'}</span>
               </p>
             </div>
           </div>
@@ -257,12 +253,12 @@ export const MasterAdminModal: React.FC<MasterAdminModalProps> = ({
                 </div>
                 <div className="space-y-2 text-xs text-slate-300">
                   <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900">
-                    <span>Master Admin Mobile:</span>
-                    <span className="font-mono font-bold text-amber-400">+91 {MASTER_ADMIN_PHONE}</span>
+                    <span>Admin Mobile:</span>
+                    <span className="font-mono font-bold text-amber-400">{currentUser?.phone ? `+91 ${currentUser.phone}` : 'Not set'}</span>
                   </div>
                   <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900">
-                    <span>Master Fallback Email:</span>
-                    <span className="font-mono font-bold text-sky-400">{MASTER_ADMIN_EMAIL}</span>
+                    <span>Admin Email:</span>
+                    <span className="font-mono font-bold text-sky-400">{currentUser?.email || 'Not set'}</span>
                   </div>
                   <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900">
                     <span>Two-Factor OTP Security:</span>
@@ -365,18 +361,20 @@ export const MasterAdminModal: React.FC<MasterAdminModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={isTestingSms}
+                      disabled={isTestingSms || !currentUser?.phone}
                       onClick={async () => {
+                        const targetPhone = currentUser?.phone || '';
+                        if (!targetPhone) return;
                         setIsTestingSms(true);
-                        setTestSmsStatus('Sending test SMS to +91 ' + MASTER_ADMIN_PHONE + '...');
-                        const res = await dispatchOtpSms(MASTER_ADMIN_PHONE, '885616');
+                        setTestSmsStatus(`Sending test SMS to +91 ${targetPhone}...`);
+                        const res = await dispatchOtpSms(targetPhone, '123456');
                         setIsTestingSms(false);
                         setTestSmsStatus(res.message);
                       }}
-                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl border border-slate-700 transition-all cursor-pointer flex items-center gap-1.5"
+                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl border border-slate-700 transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                     >
                       <Send className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{isTestingSms ? 'Sending...' : 'Send Test SMS to +91 ' + MASTER_ADMIN_PHONE}</span>
+                      <span>{isTestingSms ? 'Sending...' : `Send Test SMS${currentUser?.phone ? ` to +91 ${currentUser.phone}` : ''}`}</span>
                     </button>
                   </div>
 

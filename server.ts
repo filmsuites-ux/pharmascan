@@ -4,6 +4,8 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import crypto from 'crypto';
+import nodemailer from 'nodemailer';
 import { GoogleGenAI } from '@google/genai';
 
 dotenv.config();
@@ -18,6 +20,78 @@ const PORT = 3000;
 app.use(express.json({ limit: '60mb' }));
 app.use(express.urlencoded({ extended: true, limit: '60mb' }));
 
+// Signed session tokens (HMAC-SHA256)
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+interface SessionPayload {
+  sub: string;
+  provider: 'phone' | 'email';
+  exp: number;
+}
+
+function signSessionToken(payload: Omit<SessionPayload, 'exp'>): string {
+  const fullPayload: SessionPayload = { ...payload, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 };
+  const encoded = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySessionToken(token: string): SessionPayload | null {
+  try {
+    const [encoded, sig] = token.split('.');
+    if (!encoded || !sig) return null;
+    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
+    if (!payload.sub || Date.now() > payload.exp) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function requireAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const session = token ? verifySessionToken(token) : null;
+  if (!session) {
+    return res.status(401).json({ error: 'Authentication required.' });
+  }
+  (req as any).authUser = session;
+  next();
+}
+
+function isBackupOwner(authUser: SessionPayload, targetEmail: string): boolean {
+  const normalizedTarget = targetEmail.trim().toLowerCase();
+  if (authUser.sub.toLowerCase() === normalizedTarget) return true;
+  if (authUser.provider === 'phone' && `shop_${authUser.sub}@pharmascan.local` === normalizedTarget) return true;
+  return false;
+}
+
+// Lightweight per-IP sliding-window rate limiter
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const key = `${req.path}:${req.ip || 'unknown'}`;
+    const now = Date.now();
+    const bucket = rateBuckets.get(key);
+    if (!bucket || now > bucket.resetAt) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    if (bucket.count >= maxRequests) {
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+    }
+    bucket.count += 1;
+    next();
+  };
+}
+
+const ocrRateLimiter = createRateLimiter(30, 60 * 1000);
+const backupRateLimiter = createRateLimiter(30, 60 * 1000);
+
 // Setup Gemini AI client with required User-Agent
 const apiKey = process.env.GEMINI_API_KEY || '';
 const ai = new GoogleGenAI({
@@ -30,7 +104,7 @@ const ai = new GoogleGenAI({
 });
 
 // API endpoint for OCR bill scanning
-app.post('/api/ocr/scan-bill', async (req, res) => {
+app.post('/api/ocr/scan-bill', ocrRateLimiter, async (req, res) => {
   try {
     const { images, existingAgencies, selectablePdfText } = req.body;
 
@@ -511,11 +585,14 @@ if (!fs.existsSync(BACKUP_DIR)) {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
 }
 
-app.post('/api/cloud-backup/save', (req, res) => {
+app.post('/api/cloud-backup/save', backupRateLimiter, requireAuth, (req, res) => {
   try {
     const { userEmail, backupData } = req.body;
     if (!userEmail || !backupData) {
       return res.status(400).json({ error: 'userEmail and backupData are required' });
+    }
+    if (!isBackupOwner((req as any).authUser, String(userEmail))) {
+      return res.status(403).json({ error: 'Forbidden: cannot write backup for another account.' });
     }
 
     const cleanEmail = userEmail.replace(/[^a-zA-Z0-9@._-]/g, '_').replace(/\.{2,}/g, '_').replace(/_+/g, '_');
@@ -551,11 +628,14 @@ app.post('/api/cloud-backup/save', (req, res) => {
   }
 });
 
-app.get('/api/cloud-backup/latest', (req, res) => {
+app.get('/api/cloud-backup/latest', backupRateLimiter, requireAuth, (req, res) => {
   try {
     const userEmail = (req.query.email as string) || '';
     if (!userEmail) {
       return res.status(400).json({ error: 'email query parameter is required' });
+    }
+    if (!isBackupOwner((req as any).authUser, userEmail)) {
+      return res.status(403).json({ error: 'Forbidden: cannot access another account backup.' });
     }
 
     const cleanEmail = userEmail.replace(/[^a-zA-Z0-9@._-]/g, '_').replace(/\.{2,}/g, '_').replace(/_+/g, '_');
@@ -579,11 +659,14 @@ app.get('/api/cloud-backup/latest', (req, res) => {
   }
 });
 
-app.post('/api/cloud-backup/reset', (req, res) => {
+app.post('/api/cloud-backup/reset', backupRateLimiter, requireAuth, (req, res) => {
   try {
     const { userEmail } = req.body;
     if (!userEmail) {
       return res.status(400).json({ error: 'userEmail is required' });
+    }
+    if (!isBackupOwner((req as any).authUser, String(userEmail))) {
+      return res.status(403).json({ error: 'Forbidden: cannot reset another account backup.' });
     }
 
     const cleanEmail = userEmail.replace(/[^a-zA-Z0-9@._-]/g, '_').replace(/\.{2,}/g, '_').replace(/_+/g, '_');
@@ -643,7 +726,7 @@ app.get('/api/apk/status', (req, res) => {
       filename: exists ? 'PharmaScan.apk' : null,
       sizeBytes: stats ? stats.size : 0,
       sizeMb: stats ? Number((stats.size / (1024 * 1024)).toFixed(2)) : 0,
-      path: exists ? targetPath : null,
+      path: exists ? '/api/apk/download' : null,
       projectType: 'React 19 SPA (Vite + Express)',
       serverEnvironmentSupportsBuild: false,
       environmentNotice:
@@ -702,7 +785,7 @@ app.get('/api/project/zip-status', (req, res) => {
 });
 
 // Endpoint to upload a compiled APK directly to server storage
-app.post('/api/apk/upload', (req, res) => {
+app.post('/api/apk/upload', requireAuth, (req, res) => {
   try {
     const { base64Data, filename } = req.body;
     if (!base64Data) {
@@ -740,6 +823,241 @@ app.get('/api/health', (req, res) => {
     uptimeSeconds: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
   });
+});
+
+// Server-side OTP store (hashed, 5-minute TTL, rate-limited, max 5 attempts)
+const otpStore = new Map<string, { otpHash: string; salt: string; expiresAt: number; attempts: number; lastSentAt: number }>();
+
+function hashOtp(otp: string, salt: string): string {
+  return crypto.createHmac('sha256', salt).update(otp).digest('hex');
+}
+
+app.post('/api/auth/send-otp', async (req, res) => {
+  try {
+    const rawPhone = String(req.body?.phone || '');
+    const cleanPhone = rawPhone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      return res.status(400).json({ success: false, error: 'Valid 10-digit mobile number is required.' });
+    }
+
+    const existing = otpStore.get(cleanPhone);
+    if (existing && Date.now() - existing.lastSentAt < 30_000) {
+      return res.status(429).json({ success: false, error: 'Please wait 30 seconds before requesting another OTP.' });
+    }
+
+    const textbeeKey = (process.env.TEXTBEE_API_KEY || '').trim();
+    const textbeeDeviceId = (process.env.TEXTBEE_DEVICE_ID || '').trim();
+    const fast2smsKey = (process.env.FAST2SMS_API_KEY || '').trim();
+
+    if (!textbeeKey && !fast2smsKey) {
+      return res.status(503).json({
+        success: false,
+        error: 'Neither TEXTBEE_API_KEY nor FAST2SMS_API_KEY is configured on the server (.env).',
+      });
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+
+    let providerUsed = 'Fast2SMS';
+    if (textbeeKey && textbeeDeviceId) {
+      providerUsed = 'TextBee';
+      const tbRes = await fetch(`https://api.textbee.dev/api/v1/gateway/devices/${encodeURIComponent(textbeeDeviceId)}/send-sms`, {
+        method: 'POST',
+        headers: {
+          'x-api-key': textbeeKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          recipients: [`+91${cleanPhone}`],
+          message: `Your PharmaScan login OTP is ${otp}. Valid for 5 minutes.`,
+        }),
+      });
+      const tbData: any = await tbRes.json().catch(() => ({}));
+      if (!tbRes.ok || tbData?.error) {
+        return res.status(502).json({
+          success: false,
+          error: tbData?.message || tbData?.error || `TextBee gateway error (${tbRes.status}).`,
+        });
+      }
+    } else {
+      const smsRes = await fetch('https://www.fast2sms.com/dev/bulkV2', {
+        method: 'POST',
+        headers: {
+          authorization: fast2smsKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: `Your PharmaScan login OTP is ${otp}. Valid for 5 minutes.`,
+          route: 'q',
+          numbers: cleanPhone,
+        }),
+      });
+      const smsData: any = await smsRes.json();
+      if (!(smsData?.return === true || smsData?.status_code === 200)) {
+        return res.status(502).json({
+          success: false,
+          error: smsData?.message || 'Fast2SMS gateway rejected the request.',
+        });
+      }
+    }
+
+    otpStore.set(cleanPhone, {
+      otpHash: hashOtp(otp, salt),
+      salt,
+      expiresAt,
+      attempts: 0,
+      lastSentAt: Date.now(),
+    });
+
+    return res.json({
+      success: true,
+      message: `OTP sent via ${providerUsed} to +91 ******${cleanPhone.slice(-4)}`,
+      expiresAt,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to send OTP.' });
+  }
+});
+
+app.post('/api/auth/verify-otp', (req, res) => {
+  const cleanPhone = String(req.body?.phone || '').replace(/\D/g, '').slice(-10);
+  const enteredOtp = String(req.body?.otp || '').trim();
+  const record = otpStore.get(cleanPhone);
+
+  if (!record) {
+    return res.status(401).json({ verified: false, error: 'No active OTP found. Please request a new OTP.' });
+  }
+  if (Date.now() > record.expiresAt) {
+    otpStore.delete(cleanPhone);
+    return res.status(401).json({ verified: false, error: 'OTP expired. Please request a new OTP.' });
+  }
+  if (record.attempts >= 5) {
+    otpStore.delete(cleanPhone);
+    return res.status(429).json({ verified: false, error: 'Too many invalid attempts. Request a new OTP.' });
+  }
+
+  record.attempts += 1;
+  const candidateHash = Buffer.from(hashOtp(enteredOtp, record.salt), 'hex');
+  const storedHash = Buffer.from(record.otpHash, 'hex');
+  const match = candidateHash.length === storedHash.length && crypto.timingSafeEqual(candidateHash, storedHash);
+
+  if (!match) {
+    return res.status(401).json({ verified: false, error: 'Invalid OTP.' });
+  }
+
+  otpStore.delete(cleanPhone);
+  const token = signSessionToken({ sub: cleanPhone, provider: 'phone' });
+  return res.json({ verified: true, token });
+});
+
+app.post('/api/auth/send-email-otp', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, error: 'Valid email address is required.' });
+    }
+
+    const storeKey = `email:${email}`;
+    const existing = otpStore.get(storeKey);
+    if (existing && Date.now() - existing.lastSentAt < 30_000) {
+      return res.status(429).json({ success: false, error: 'Please wait 30 seconds before requesting another Email OTP.' });
+    }
+
+    const smtpUser = (process.env.SMTP_USER || '').trim();
+    const smtpPass = (process.env.SMTP_PASS || '').trim();
+    if (!smtpUser || !smtpPass) {
+      return res.status(503).json({
+        success: false,
+        error: 'SMTP_USER and SMTP_PASS (Gmail App Password) are not configured in .env.',
+      });
+    }
+
+    const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+    const smtpPort = Number(process.env.SMTP_PORT || 587);
+    const transporter = nodemailer.createTransport({
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
+      auth: { user: smtpUser, pass: smtpPass },
+    });
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const expiresAt = Date.now() + 5 * 60 * 1000;
+
+    await transporter.sendMail({
+      from: `"PharmaScan Auth" <${smtpUser}>`,
+      to: email,
+      subject: 'Your PharmaScan Login OTP',
+      text: `Your PharmaScan login OTP is ${otp}. It is valid for 5 minutes. Do not share this code with anyone.`,
+      html: `<p>Your <strong>PharmaScan</strong> login OTP is:</p><h2>${otp}</h2><p>Valid for 5 minutes. Do not share this code.</p>`,
+    });
+
+    otpStore.set(storeKey, {
+      otpHash: hashOtp(otp, salt),
+      salt,
+      expiresAt,
+      attempts: 0,
+      lastSentAt: Date.now(),
+    });
+
+    return res.json({
+      success: true,
+      message: `OTP sent to ${email}`,
+      expiresAt,
+    });
+  } catch (err: any) {
+    return res.status(502).json({ success: false, error: err?.message || 'Failed to send Email OTP.' });
+  }
+});
+
+app.post('/api/auth/verify-email-otp', (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const enteredOtp = String(req.body?.otp || '').trim();
+  const storeKey = `email:${email}`;
+  const record = otpStore.get(storeKey);
+
+  if (!record) {
+    return res.status(401).json({ verified: false, error: 'No active Email OTP found. Please request a new OTP.' });
+  }
+  if (Date.now() > record.expiresAt) {
+    otpStore.delete(storeKey);
+    return res.status(401).json({ verified: false, error: 'Email OTP expired. Please request a new OTP.' });
+  }
+  if (record.attempts >= 5) {
+    otpStore.delete(storeKey);
+    return res.status(429).json({ verified: false, error: 'Too many invalid attempts. Request a new Email OTP.' });
+  }
+
+  record.attempts += 1;
+  const candidateHash = Buffer.from(hashOtp(enteredOtp, record.salt), 'hex');
+  const storedHash = Buffer.from(record.otpHash, 'hex');
+  const match = candidateHash.length === storedHash.length && crypto.timingSafeEqual(candidateHash, storedHash);
+
+  if (!match) {
+    return res.status(401).json({ verified: false, error: 'Invalid Email OTP.' });
+  }
+
+  otpStore.delete(storeKey);
+  const token = signSessionToken({ sub: email, provider: 'email' });
+  return res.json({ verified: true, token });
+});
+
+app.post('/api/auth/delete-account', requireAuth, (req, res) => {
+  try {
+    const authUser = (req as any).authUser as SessionPayload;
+    const candidateEmail = authUser.provider === 'phone' ? `shop_${authUser.sub}@pharmascan.local` : authUser.sub;
+    const cleanEmail = candidateEmail.replace(/[^a-zA-Z0-9@._-]/g, '_').replace(/\.{2,}/g, '_').replace(/_+/g, '_');
+    const userDir = path.join(BACKUP_DIR, cleanEmail);
+    if (fs.existsSync(userDir)) {
+      fs.rmSync(userDir, { recursive: true, force: true });
+    }
+    return res.json({ success: true, message: 'Account backup data deleted from server.' });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Failed to delete account data.' });
+  }
 });
 
 // Diagnostics endpoint for performance & server reliability verification
