@@ -83,6 +83,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'agencies', label: 'Agencies' },
     { id: 'documents', label: 'Documents' },
     { id: 'payments', label: 'Payments' },
+    { id: 'accounts', label: 'Accounts' },
     {
       id: 'price_changes',
       label: 'Price Changes',
@@ -137,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <Store className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" />
                 <span className="font-extrabold text-[11px] text-emerald-300">
-                  {currentUser?.shopName || 'Srikrishna Medical'}
+                  {currentUser?.shopName || 'My Pharmacy Store'}
                 </span>
                 <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   Verified

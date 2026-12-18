@@ -1,7 +1,10 @@
 import {
+  AccountTransaction,
   Agency,
   AgencyFinancialSummary,
   AuditLog,
+  DailyAccountsSummary,
+  DailyCashSession,
   Invoice,
   InvoiceItem,
   OverallStats,
@@ -14,7 +17,7 @@ import { parseExpiryDate } from '../services/expiryService';
 import { recordStepMetric } from '../services/performanceTracker';
 
 const DB_NAME = 'PharmaScan_DB_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -65,6 +68,13 @@ function openDB(): Promise<IDBDatabase> {
         }
         if (!db.objectStoreNames.contains('audit_logs')) {
           db.createObjectStore('audit_logs', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('account_transactions')) {
+          const accStore = db.createObjectStore('account_transactions', { keyPath: 'id' });
+          accStore.createIndex('date', 'date', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('cash_sessions')) {
+          db.createObjectStore('cash_sessions', { keyPath: 'date' });
         }
       };
 
@@ -1586,7 +1596,15 @@ export async function exportCsv(
 
 export async function clearAllDatabaseStores(): Promise<void> {
   const db = await openDB();
-  const stores = ['agencies', 'invoices', 'invoice_items', 'payments', 'audit_logs'];
+  const stores = [
+    'agencies',
+    'invoices',
+    'invoice_items',
+    'payments',
+    'audit_logs',
+    'account_transactions',
+    'cash_sessions',
+  ];
 
   for (const s of stores) {
     if (db.objectStoreNames.contains(s)) {
@@ -1640,4 +1658,189 @@ export async function developerResetAllData(): Promise<void> {
 
   invalidateDataCache();
   dbPromise = null;
+}
+
+// ----------------------------------------------------
+// ACCOUNTS & INBUILT CASH (COUNTER CASH) OPERATIONS
+// ----------------------------------------------------
+
+export async function getAccountTransactions(): Promise<AccountTransaction[]> {
+  return performTx<AccountTransaction[]>('account_transactions', 'readonly', (store) => {
+    return new Promise((resolve, reject) => {
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = (req.result || []) as AccountTransaction[];
+        rows.sort((a, b) => {
+          const dateCmp = b.date.localeCompare(a.date);
+          if (dateCmp !== 0) return dateCmp;
+          return (b.createdAt || '').localeCompare(a.createdAt || '');
+        });
+        resolve(rows);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  });
+}
+
+export async function saveAccountTransaction(entry: AccountTransaction): Promise<void> {
+  await performTx('account_transactions', 'readwrite', (store) => {
+    return new Promise((resolve, reject) => {
+      const req = store.put(entry);
+      req.onsuccess = () => resolve(undefined);
+      req.onerror = () => reject(req.error);
+    });
+  });
+  invalidateDataCache();
+}
+
+export async function deleteAccountTransaction(id: string): Promise<void> {
+  await performTx('account_transactions', 'readwrite', (store) => {
+    return new Promise((resolve, reject) => {
+      const req = store.delete(id);
+      req.onsuccess = () => resolve(undefined);
+      req.onerror = () => reject(req.error);
+    });
+  });
+  invalidateDataCache();
+}
+
+export async function getCashSessions(): Promise<DailyCashSession[]> {
+  return performTx<DailyCashSession[]>('cash_sessions', 'readonly', (store) => {
+    return new Promise((resolve, reject) => {
+      const req = store.getAll();
+      req.onsuccess = () => resolve((req.result || []) as DailyCashSession[]);
+      req.onerror = () => reject(req.error);
+    });
+  });
+}
+
+export async function saveCashSession(session: DailyCashSession): Promise<void> {
+  await performTx('cash_sessions', 'readwrite', (store) => {
+    return new Promise((resolve, reject) => {
+      const req = store.put(session);
+      req.onsuccess = () => resolve(undefined);
+      req.onerror = () => reject(req.error);
+    });
+  });
+  invalidateDataCache();
+}
+
+/**
+ * Pure calculation for daily inbuilt cash & digital totals.
+ * Walks chronologically through all known dates up to targetDate so
+ * previous day's expectedClosingCash carries forward automatically
+ * unless an openingCashOverride is set for that day.
+ */
+export function computeDailyAccountsSummary(
+  targetDate: string,
+  transactions: AccountTransaction[],
+  payments: Payment[],
+  sessions: DailyCashSession[]
+): DailyAccountsSummary {
+  const sessionMap = new Map<string, DailyCashSession>();
+  for (const s of sessions) {
+    sessionMap.set(s.date, s);
+  }
+
+  const allDatesSet = new Set<string>([targetDate]);
+  for (const t of transactions) {
+    if (t.date <= targetDate) allDatesSet.add(t.date);
+  }
+  for (const p of payments) {
+    if (p.paymentDate <= targetDate) allDatesSet.add(p.paymentDate);
+  }
+  for (const s of sessions) {
+    if (s.date <= targetDate) allDatesSet.add(s.date);
+  }
+
+  const sortedDates = Array.from(allDatesSet).sort((a, b) => a.localeCompare(b));
+
+  let runningCash = 0;
+  let result: DailyAccountsSummary = {
+    date: targetDate,
+    openingCash: 0,
+    isOpeningOverride: false,
+    cashIn: 0,
+    cashOutManual: 0,
+    cashOutAgency: 0,
+    totalCashOut: 0,
+    expectedClosingCash: 0,
+    digitalIn: 0,
+    digitalOut: 0,
+  };
+
+  for (const d of sortedDates) {
+    const session = sessionMap.get(d);
+    const hasOverride =
+      session?.openingCashOverride !== undefined &&
+      session.openingCashOverride !== null &&
+      !Number.isNaN(Number(session.openingCashOverride));
+
+    const openingCash = hasOverride ? Number(session!.openingCashOverride) : runningCash;
+
+    let cashIn = 0;
+    let cashOutManual = 0;
+    let digitalIn = 0;
+    let digitalOut = 0;
+
+    for (const t of transactions) {
+      if (t.date !== d) continue;
+      const amt = Number(t.amount) || 0;
+      if (t.paymentMode === 'CASH') {
+        if (t.type === 'INFLOW') cashIn += amt;
+        else cashOutManual += amt;
+      } else {
+        if (t.type === 'INFLOW') digitalIn += amt;
+        else digitalOut += amt;
+      }
+    }
+
+    let cashOutAgency = 0;
+    for (const p of payments) {
+      if (p.paymentDate !== d) continue;
+      const amt = Number(p.amount) || 0;
+      if (p.paymentMethod === 'CASH') {
+        cashOutAgency += amt;
+      } else {
+        digitalOut += amt;
+      }
+    }
+
+    const totalCashOut = cashOutManual + cashOutAgency;
+    const expectedClosingCash = openingCash + cashIn - totalCashOut;
+    runningCash = expectedClosingCash;
+
+    if (d === targetDate) {
+      const actualCountedCash =
+        session?.actualCountedCash !== undefined && session.actualCountedCash !== null
+          ? Number(session.actualCountedCash)
+          : undefined;
+      result = {
+        date: d,
+        openingCash,
+        isOpeningOverride: hasOverride,
+        cashIn,
+        cashOutManual,
+        cashOutAgency,
+        totalCashOut,
+        expectedClosingCash,
+        digitalIn,
+        digitalOut,
+        actualCountedCash,
+        cashDifference:
+          actualCountedCash !== undefined ? actualCountedCash - expectedClosingCash : undefined,
+      };
+    }
+  }
+
+  return result;
+}
+
+export async function getDailyAccountsSummary(targetDate: string): Promise<DailyAccountsSummary> {
+  const [transactions, payments, sessions] = await Promise.all([
+    getAccountTransactions(),
+    getPayments(),
+    getCashSessions(),
+  ]);
+  return computeDailyAccountsSummary(targetDate, transactions, payments, sessions);
 }

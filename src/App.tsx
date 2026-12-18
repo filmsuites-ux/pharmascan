@@ -34,6 +34,9 @@ const AgencyDetailView = lazy(() =>
 const PaymentsView = lazy(() =>
   import('./components/payments/PaymentsView').then((m) => ({ default: m.PaymentsView }))
 );
+const AccountsView = lazy(() =>
+  import('./components/accounts/AccountsView').then((m) => ({ default: m.AccountsView }))
+);
 const PriceChangesView = lazy(() =>
   import('./components/priceChanges/PriceChangesView').then((m) => ({ default: m.PriceChangesView }))
 );
@@ -382,6 +385,8 @@ export default function App() {
             )}
 
             {currentView === 'payments' && <PaymentsView />}
+
+            {currentView === 'accounts' && <AccountsView />}
 
             {currentView === 'price_changes' && <PriceChangesView />}
 

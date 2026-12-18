@@ -408,3 +408,57 @@ export interface UpcomingVisitsGrouped {
   totalOutstandingSoon: number;
 }
 
+// ----------------------------------------------------
+// ACCOUNTS & INBUILT CASH (COUNTER CASH) TYPES
+// ----------------------------------------------------
+
+export type AccountEntryType = 'INFLOW' | 'OUTFLOW';
+
+export type AccountCategory =
+  | 'COUNTER_SALE'
+  | 'OTHER_INCOME'
+  | 'AGENCY_PAYMENT'
+  | 'SHOP_EXPENSE'
+  | 'MISC_EXPENSE'
+  | 'BANK_DEPOSIT'
+  | 'CASH_ADJUSTMENT';
+
+export type AccountPaymentMode = 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER';
+
+export interface AccountTransaction {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: AccountEntryType;
+  category: AccountCategory;
+  paymentMode: AccountPaymentMode;
+  amount: number;
+  title: string;
+  notes?: string;
+  linkedPaymentId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DailyCashSession {
+  date: string; // YYYY-MM-DD (Primary Key)
+  openingCashOverride?: number;
+  actualCountedCash?: number;
+  tallyNotes?: string;
+  updatedAt: string;
+}
+
+export interface DailyAccountsSummary {
+  date: string;
+  openingCash: number;
+  isOpeningOverride: boolean;
+  cashIn: number;
+  cashOutManual: number;
+  cashOutAgency: number;
+  totalCashOut: number;
+  expectedClosingCash: number;
+  digitalIn: number;
+  digitalOut: number;
+  actualCountedCash?: number;
+  cashDifference?: number;
+}
+

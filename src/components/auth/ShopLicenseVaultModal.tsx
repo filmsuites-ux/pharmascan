@@ -160,14 +160,14 @@ export const ShopLicenseVaultModal: React.FC<ShopLicenseVaultModalProps> = ({
               <div>
                 <div className="text-xs text-slate-400">Authorized Medical Store</div>
                 <div className="text-base font-extrabold text-white">
-                  {currentUser?.shopName || 'Srikrishna Medical'}
+                  {currentUser?.shopName || 'My Pharmacy Store'}
                 </div>
               </div>
             </div>
             <div className="text-right">
               <div className="text-[11px] text-slate-400">Owner Mobile</div>
               <div className="text-xs font-mono font-bold text-emerald-400">
-                +91 {currentUser?.phone || '8008856166'}
+                {currentUser?.phone ? `+91 ${currentUser.phone}` : 'Not linked'}
               </div>
             </div>
           </div>
