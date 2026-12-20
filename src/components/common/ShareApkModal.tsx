@@ -66,7 +66,7 @@ export const ShareApkModal: React.FC<ShareApkModalProps> = ({ isOpen, onClose })
       ? `${window.location.origin}${window.location.pathname.replace(/\/$/, '')}/`
       : deployedPublicUrl;
 
-  const staticApkUrl = './downloads/PharmaScan.apk';
+  const staticApkUrl = 'https://github.com/filmsuites-ux/pharmascan/releases/latest/download/PharmaScan.apk';
 
   const pwabuilderUrl = `https://www.pwabuilder.com/?site=${encodeURIComponent(installationUrl)}`;
 
@@ -116,11 +116,21 @@ export const ShareApkModal: React.FC<ShareApkModalProps> = ({ isOpen, onClose })
           path: staticApkUrl,
           projectType: 'capacitor-android',
           serverEnvironmentSupportsBuild: false,
-          environmentNotice: 'Static APK hosted for direct download & sharing.',
+          environmentNotice: 'Latest production APK hosted on GitHub Releases.',
         });
       }
     } catch (err: any) {
-      console.warn('Could not query static APK status:', err);
+      console.warn('Could not query GitHub Releases APK HEAD (CORS), using direct link:', err);
+      setStatus({
+        hasApk: true,
+        filename: 'PharmaScan.apk',
+        sizeBytes: 0,
+        sizeMb: 81.66,
+        path: staticApkUrl,
+        projectType: 'capacitor-android',
+        serverEnvironmentSupportsBuild: false,
+        environmentNotice: 'Latest production APK hosted on GitHub Releases.',
+      });
     } finally {
       setLoading(false);
     }
