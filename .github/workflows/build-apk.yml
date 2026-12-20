@@ -63,14 +63,31 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Generate Release Signing Keystore
+      - name: Configure Release Signing Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
-          keytool -genkeypair -v -keystore pharmascan-release.keystore \
-            -alias pharmascan \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass "pharmascan2026" -keypass "pharmascan2026" \
-            -dname "CN=PharmaScan, OU=Pharmacy Management, O=PharmaScan Systems, L=Hyderabad, ST=Telangana, C=IN"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Using fixed production signing keystore from GitHub Secrets."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > pharmascan-release.keystore
+            echo "SIGNING_STORE_PASS=${ANDROID_KEYSTORE_PASSWORD:-pharmascan2026}" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=${ANDROID_KEY_ALIAS:-pharmascan}" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASS=${ANDROID_KEY_PASSWORD:-${ANDROID_KEYSTORE_PASSWORD:-pharmascan2026}}" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — using ephemeral keystore. Set this secret for in-place Android updates without uninstalling."
+            keytool -genkeypair -v -keystore pharmascan-release.keystore \
+              -alias pharmascan \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "pharmascan2026" -keypass "pharmascan2026" \
+              -dname "CN=PharmaScan, OU=Pharmacy Management, O=PharmaScan Systems, L=Hyderabad, ST=Telangana, C=IN"
+            echo "SIGNING_STORE_PASS=pharmascan2026" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=pharmascan" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASS=pharmascan2026" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Debug and Release APKs
         run: |
@@ -88,7 +105,7 @@ jobs:
           echo "Using apksigner at: $APKSIGNER"
 
           $ZIPALIGN -v -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk android/app/build/outputs/apk/release/PharmaScan-aligned.apk
-          $APKSIGNER sign --ks android/pharmascan-release.keystore --ks-pass pass:pharmascan2026 --ks-key-alias pharmascan --key-pass pass:pharmascan2026 --out android/app/build/outputs/apk/release/PharmaScan-production.apk android/app/build/outputs/apk/release/PharmaScan-aligned.apk
+          $APKSIGNER sign --ks android/pharmascan-release.keystore --ks-pass "pass:$SIGNING_STORE_PASS" --ks-key-alias "$SIGNING_KEY_ALIAS" --key-pass "pass:$SIGNING_KEY_PASS" --out android/app/build/outputs/apk/release/PharmaScan-production.apk android/app/build/outputs/apk/release/PharmaScan-aligned.apk
           
           echo "=== APKSIGNER VERIFICATION ==="
           $APKSIGNER verify --verbose --print-certs android/app/build/outputs/apk/release/PharmaScan-production.apk

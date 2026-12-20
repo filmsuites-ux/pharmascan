@@ -16,8 +16,9 @@ import {
 } from './db/indexedDb';
 import { getCurrentUser, logoutUser } from './services/authService';
 import { checkServerHealth } from './services/networkClient';
+import { checkForAppUpdate, type AppUpdateInfo } from './services/updateService';
 import { markAppStart, recordStepMetric } from './services/performanceTracker';
-import { CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
+import { CheckCircle2, AlertCircle, RefreshCw, Download, X } from 'lucide-react';
 
 // ============================================================================
 // CODE-SPLITTING VIA REACT.LAZY (Deferred Non-Critical Views & Heavy Modals)
@@ -121,6 +122,8 @@ export default function App() {
   const [recentInvoices, setRecentInvoices] = useState<Invoice[]>([]);
   const [isInitializing, setIsInitializing] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
 
   // Scanner & Verification Modals (Raw Original + Processed Readable Scans preserved)
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -195,6 +198,15 @@ export default function App() {
     checkServerHealth(3500)
       .then((h) => {
         recordStepMetric('server_health_probe', h.latencyMs, h.isServerAvailable ? 'SUCCESS' : 'WARNING');
+      })
+      .catch(() => {});
+
+    // Silent background check for newer APK on GitHub Releases
+    checkForAppUpdate(6000)
+      .then((info) => {
+        if (info.updateAvailable) {
+          setUpdateInfo(info);
+        }
       })
       .catch(() => {});
   };
@@ -318,6 +330,39 @@ export default function App() {
           onLogout={handleLogout}
         />
       </div>
+
+      {/* In-App Update Available Banner (shown when GitHub Releases has a newer APK) */}
+      {updateInfo?.updateAvailable && !updateBannerDismissed && (
+        <div className="relative z-20 bg-gradient-to-r from-emerald-600/20 via-sky-600/20 to-emerald-600/20 border-b border-emerald-500/30 px-4 py-2.5">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-emerald-100">
+              <Download className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>
+                <strong>New PharmaScan update available</strong>
+                {updateInfo.latestBuild ? ` (${updateInfo.latestBuild})` : ''}. Tap to download &amp; update.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={updateInfo.downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-lg transition-colors"
+              >
+                Update Now
+              </a>
+              <button
+                type="button"
+                onClick={() => setUpdateBannerDismissed(true)}
+                aria-label="Dismiss update banner"
+                className="p-1 text-slate-300 hover:text-white rounded-md cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main App Container */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">

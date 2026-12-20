@@ -1,11 +1,27 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'child_process';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+function resolveBuildSha(): string {
+  if (process.env.GITHUB_SHA) {
+    return process.env.GITHUB_SHA.slice(0, 7);
+  }
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { encoding: 'utf8' }).trim();
+  } catch {
+    return 'local';
+  }
+}
+
 export default defineConfig(() => {
+  const buildSha = resolveBuildSha();
   return {
     base: './',
+    define: {
+      __APP_BUILD_SHA__: JSON.stringify(buildSha),
+    },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
