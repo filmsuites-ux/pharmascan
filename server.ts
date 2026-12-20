@@ -20,6 +20,30 @@ const PORT = 3000;
 app.use(express.json({ limit: '60mb' }));
 app.use(express.urlencoded({ extended: true, limit: '60mb' }));
 
+// Allow Capacitor Android/iOS WebView, GitHub Pages, and local dev origins
+const ALLOWED_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'capacitor://localhost',
+  'https://filmsuites-ux.github.io',
+]);
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
 // Signed session tokens (HMAC-SHA256)
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
@@ -966,7 +990,7 @@ app.post('/api/auth/send-email-otp', async (req, res) => {
     }
 
     const smtpUser = (process.env.SMTP_USER || '').trim();
-    const smtpPass = (process.env.SMTP_PASS || '').trim();
+    const smtpPass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
     if (!smtpUser || !smtpPass) {
       return res.status(503).json({
         success: false,
@@ -981,6 +1005,9 @@ app.post('/api/auth/send-email-otp', async (req, res) => {
       port: smtpPort,
       secure: smtpPort === 465,
       auth: { user: smtpUser, pass: smtpPass },
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 15000,
     });
 
     const otp = crypto.randomInt(100000, 1000000).toString();
@@ -1009,6 +1036,11 @@ app.post('/api/auth/send-email-otp', async (req, res) => {
       expiresAt,
     });
   } catch (err: any) {
+    console.error('[Email OTP Error]', {
+      code: err?.code,
+      responseCode: err?.responseCode,
+      message: err?.message,
+    });
     return res.status(502).json({ success: false, error: err?.message || 'Failed to send Email OTP.' });
   }
 });

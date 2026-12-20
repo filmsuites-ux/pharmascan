@@ -1,5 +1,6 @@
 import { PharmacyUserSession } from '../types/pharmacy';
 import { SmsSendResult } from './smsService';
+import { resolveApiUrl } from './networkClient';
 
 const AUTH_STORAGE_KEY = 'pharmascan_auth_session';
 const AUTH_TOKEN_KEY = 'pharmascan_auth_token';
@@ -61,7 +62,7 @@ export async function sendOtpToPhone(
 ): Promise<{ expiresAt: number; smsResult: SmsSendResult }> {
   const cleanPhone = recipient.replace(/\D/g, '').slice(-10);
   try {
-    const resp = await fetch('/api/auth/send-otp', {
+    const resp = await fetch(resolveApiUrl('/api/auth/send-otp'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phone: cleanPhone }),
@@ -109,7 +110,7 @@ export async function loginWithPhoneOtp(
   shopDetails?: { shopName?: string; ownerName?: string; form20?: string; form21?: string }
 ): Promise<PharmacyUserSession> {
   const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-  const resp = await fetch('/api/auth/verify-otp', {
+  const resp = await fetch(resolveApiUrl('/api/auth/verify-otp'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone: cleanPhone, otp: enteredOtp.trim() }),
@@ -277,7 +278,7 @@ export async function sendOtpToEmail(
   email: string
 ): Promise<{ success: boolean; message: string; expiresAt?: number }> {
   const cleanEmail = email.trim().toLowerCase();
-  const resp = await fetch('/api/auth/send-email-otp', {
+  const resp = await fetch(resolveApiUrl('/api/auth/send-email-otp'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: cleanEmail }),
@@ -301,7 +302,7 @@ export async function loginWithEmailOtp(
   enteredOtp: string
 ): Promise<PharmacyUserSession> {
   const cleanEmail = email.trim().toLowerCase();
-  const resp = await fetch('/api/auth/verify-email-otp', {
+  const resp = await fetch(resolveApiUrl('/api/auth/verify-email-otp'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: cleanEmail, otp: enteredOtp.trim() }),

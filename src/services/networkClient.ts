@@ -78,6 +78,28 @@ const sanitizedLog = (message: string, meta?: Record<string, any>) => {
 };
 
 /**
+ * Resolves a relative `/api/...` path against `VITE_API_BASE_URL` when configured
+ * (needed for Capacitor Android/iOS builds and static GitHub Pages deployments).
+ */
+export function resolveApiUrl(url: string): string {
+  if (!url.startsWith('/')) return url;
+  const configuredBase = (
+    typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_BASE_URL
+      ? String((import.meta as any).env.VITE_API_BASE_URL)
+      : ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  if (configuredBase) {
+    return `${configuredBase}${url}`;
+  }
+  if (typeof window === 'undefined') {
+    return `http://127.0.0.1:3000${url}`;
+  }
+  return url;
+}
+
+/**
  * Executes a fetch request with timeout and exponential backoff for transient errors.
  */
 export async function safeFetch<T = any>(
@@ -115,9 +137,7 @@ export async function safeFetch<T = any>(
       abortSignal.addEventListener('abort', () => controller.abort());
     }
 
-    const resolvedUrl = url.startsWith('/') && typeof window === 'undefined'
-      ? `http://127.0.0.1:3000${url}`
-      : url;
+    const resolvedUrl = resolveApiUrl(url);
 
     timeoutId = setTimeout(() => {
       controller.abort();
