@@ -21,6 +21,7 @@ import {
   clearAllDatabaseStores,
 } from '../db/indexedDb';
 import { safeFetch } from './networkClient';
+import { getAuthToken } from './authService';
 
 export interface PreResetBackup {
   version: string;
@@ -233,9 +234,13 @@ export async function executeVerifiedDatabaseReset(options: {
   // 6. Reset cloud backup on server (safely archives current backup file on server)
   if (clearCloudBackup && userEmail) {
     try {
+      const token = getAuthToken();
       await safeFetch('/api/cloud-backup/reset', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ userEmail }),
         timeoutMs: 8000,
       });

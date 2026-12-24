@@ -278,20 +278,35 @@ export async function sendOtpToEmail(
   email: string
 ): Promise<{ success: boolean; message: string; expiresAt?: number }> {
   const cleanEmail = email.trim().toLowerCase();
-  const resp = await fetch(resolveApiUrl('/api/auth/send-email-otp'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: cleanEmail }),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data?.success) {
-    throw new Error(data?.error || 'Failed to send Email OTP.');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const resp = await fetch(resolveApiUrl('/api/auth/send-email-otp'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail }),
+      signal: controller.signal,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.success) {
+      throw new Error(data?.error || `Failed to send Email OTP (HTTP ${resp.status}).`);
+    }
+    return {
+      success: true,
+      message: data.message || `OTP sent to ${cleanEmail}`,
+      expiresAt: data.expiresAt,
+    };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('OTP server timed out. Please check if the backend server is running.');
+    }
+    if (err instanceof TypeError) {
+      throw new Error('OTP server unreachable. Configure VITE_API_BASE_URL or start the backend server.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  return {
-    success: true,
-    message: data.message || `OTP sent to ${cleanEmail}`,
-    expiresAt: data.expiresAt,
-  };
 }
 
 /**

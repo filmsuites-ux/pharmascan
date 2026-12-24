@@ -59,6 +59,7 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
   const [emailOtpCode, setEmailOtpCode] = useState<string>('');
   const [isEmailOtpSent, setIsEmailOtpSent] = useState<boolean>(false);
   const [emailOtpInfo, setEmailOtpInfo] = useState<string | null>(null);
+  const [emailOtpCountDown, setEmailOtpCountDown] = useState<number>(0);
 
   // General loading & error states
   const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
@@ -86,6 +87,11 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
     try {
       const result = await sendOtpToPhone(cleanPhone);
       setIsSigningIn(false);
+      if (!result.smsResult.success) {
+        setIsOtpSent(false);
+        setAuthError(result.smsResult.message || 'SMS OTP dispatch failed. Please check server connectivity.');
+        return;
+      }
       setIsOtpSent(true);
       setSmsDeliveryInfo(result.smsResult.message);
       setOtpCountDown(60);
@@ -149,8 +155,20 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
       setIsSigningIn(false);
       setIsEmailOtpSent(true);
       setEmailOtpInfo(res.message);
+      setEmailOtpCountDown(30);
+
+      const interval = setInterval(() => {
+        setEmailOtpCountDown((prev) => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
     } catch (err: any) {
       setIsSigningIn(false);
+      setIsEmailOtpSent(false);
       setAuthError(err.message || 'Failed to send Email OTP.');
     }
   };
@@ -405,7 +423,7 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
                       <span>రహస్య వెరిఫికేషన్ కోడ్ రిజిస్టర్డ్ మొబైల్ కు పంపబడింది</span>
                     </div>
                     <p className="text-[11px] text-slate-300 leading-relaxed">
-                      మీ మొబైల్ నంబర్ <strong className="text-white font-mono">+91 {phone}</strong> కు SMS పంపబడింది. భద్రతా కారణాల దృష్ట్యా స్క్రీన్ పైన OTP చూపించబడదు. మీ మొబైల్ మెసేజ్ బాక్స్ చెక్ చేసి ఆ 6 అంకెల కోడ్ (లేదా మీ ఓనర్ సీక్రెట్ PIN <strong className="text-emerald-400 font-mono">885616</strong>) ఎంటర్ చేయండి.
+                      మీ మొబైల్ నంబర్ <strong className="text-white font-mono">+91 {phone}</strong> కు SMS పంపబడింది. భద్రతా కారణాల దృష్ట్యా స్క్రీన్ పైన OTP చూపించబడదు. మీ మొబైల్ మెసేజ్ బాక్స్ చెక్ చేసి ఆ 6 అంకెల కోడ్ ఎంటర్ చేయండి.
                     </p>
                     {smsDeliveryInfo && (
                       <div className="text-[10px] text-sky-400 font-mono bg-sky-950/60 p-2 rounded-lg border border-sky-800/40">
@@ -476,6 +494,11 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
                       setCustomInputEmail(e.target.value);
                       setSelectedEmail(e.target.value);
                       setIsCustomEmail(true);
+                      if (isEmailOtpSent) {
+                        setIsEmailOtpSent(false);
+                        setEmailOtpCode('');
+                        setEmailOtpInfo(null);
+                      }
                     }}
                     className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs outline-none focus:border-sky-500 transition-colors"
                   />
@@ -483,9 +506,21 @@ export const WelcomeAuthScreen: React.FC<WelcomeAuthScreenProps> = ({
 
                 {isEmailOtpSent && (
                   <div className="space-y-2 p-3 bg-slate-950 border border-sky-500/40 rounded-xl">
-                    {emailOtpInfo && (
-                      <p className="text-[11px] text-emerald-400 font-medium">{emailOtpInfo}</p>
-                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      {emailOtpInfo ? (
+                        <p className="text-[11px] text-emerald-400 font-medium">{emailOtpInfo}</p>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleSendEmailOtp}
+                        disabled={isSigningIn || emailOtpCountDown > 0}
+                        className="text-[11px] font-bold text-sky-400 hover:text-sky-300 whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                      >
+                        {emailOtpCountDown > 0 ? `Resend in ${emailOtpCountDown}s` : 'Resend OTP'}
+                      </button>
+                    </div>
                     <input
                       type="text"
                       inputMode="numeric"

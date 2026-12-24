@@ -1,5 +1,4 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
@@ -14,7 +13,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 // Body limit for multi-page high-resolution bill photos
 app.use(express.json({ limit: '60mb' }));
@@ -989,38 +988,107 @@ app.post('/api/auth/send-email-otp', async (req, res) => {
       return res.status(429).json({ success: false, error: 'Please wait 30 seconds before requesting another Email OTP.' });
     }
 
+    const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+    const resendFromEmail = (process.env.RESEND_FROM_EMAIL || '').trim();
+    const brevoApiKey = (process.env.BREVO_API_KEY || '').trim();
+    const brevoSenderEmail = (process.env.BREVO_SENDER_EMAIL || process.env.SMTP_USER || '').trim();
+    const senderName = (process.env.EMAIL_SENDER_NAME || process.env.BREVO_SENDER_NAME || 'PharmaScan Auth').trim();
     const smtpUser = (process.env.SMTP_USER || '').trim();
     const smtpPass = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
-    if (!smtpUser || !smtpPass) {
+
+    if (!resendApiKey && !brevoApiKey && (!smtpUser || !smtpPass)) {
       return res.status(503).json({
         success: false,
-        error: 'SMTP_USER and SMTP_PASS (Gmail App Password) are not configured in .env.',
+        error: 'Email OTP is not configured. Set RESEND_API_KEY (+ RESEND_FROM_EMAIL), BREVO_API_KEY (+ BREVO_SENDER_EMAIL), or SMTP_USER + SMTP_PASS.',
       });
     }
-
-    const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-    const smtpPort = Number(process.env.SMTP_PORT || 587);
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: smtpPort,
-      secure: smtpPort === 465,
-      auth: { user: smtpUser, pass: smtpPass },
-      connectionTimeout: 15000,
-      greetingTimeout: 15000,
-      socketTimeout: 15000,
-    });
 
     const otp = crypto.randomInt(100000, 1000000).toString();
     const salt = crypto.randomBytes(16).toString('hex');
     const expiresAt = Date.now() + 5 * 60 * 1000;
+    const textBody = `Your PharmaScan login OTP is ${otp}. It is valid for 5 minutes. Do not share this code with anyone.`;
+    const htmlBody = `<p>Your <strong>PharmaScan</strong> login OTP is:</p><h2>${otp}</h2><p>Valid for 5 minutes. Do not share this code.</p>`;
 
-    await transporter.sendMail({
-      from: `"PharmaScan Auth" <${smtpUser}>`,
-      to: email,
-      subject: 'Your PharmaScan Login OTP',
-      text: `Your PharmaScan login OTP is ${otp}. It is valid for 5 minutes. Do not share this code with anyone.`,
-      html: `<p>Your <strong>PharmaScan</strong> login OTP is:</p><h2>${otp}</h2><p>Valid for 5 minutes. Do not share this code.</p>`,
-    });
+    if (resendApiKey) {
+      if (!resendFromEmail) {
+        return res.status(503).json({
+          success: false,
+          error: 'RESEND_FROM_EMAIL must be set to a verified sender address on your custom domain.',
+        });
+      }
+      const resendRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: `${senderName} <${resendFromEmail}>`,
+          to: [email],
+          subject: 'Your PharmaScan Login OTP',
+          text: textBody,
+          html: htmlBody,
+        }),
+      });
+      if (!resendRes.ok) {
+        const resendErr: any = await resendRes.json().catch(() => ({}));
+        console.error('[Resend Email OTP Error]', { status: resendRes.status, message: resendErr?.message });
+        return res.status(502).json({
+          success: false,
+          error: resendErr?.message || `Resend email API error (${resendRes.status}).`,
+        });
+      }
+    } else if (brevoApiKey) {
+      if (!brevoSenderEmail) {
+        return res.status(503).json({
+          success: false,
+          error: 'BREVO_SENDER_EMAIL (or SMTP_USER) must be set to a verified Brevo sender address.',
+        });
+      }
+      const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'api-key': brevoApiKey,
+          'Content-Type': 'application/json',
+          accept: 'application/json',
+        },
+        body: JSON.stringify({
+          sender: { name: senderName, email: brevoSenderEmail },
+          to: [{ email }],
+          subject: 'Your PharmaScan Login OTP',
+          textContent: textBody,
+          htmlContent: htmlBody,
+        }),
+      });
+      if (!resendApiKey && !brevoRes.ok) {
+        const brevoErr: any = await brevoRes.json().catch(() => ({}));
+        console.error('[Brevo Email OTP Error]', { status: brevoRes.status, message: brevoErr?.message });
+        return res.status(502).json({
+          success: false,
+          error: brevoErr?.message || `Brevo email API error (${brevoRes.status}).`,
+        });
+      }
+    } else {
+      const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+      const smtpPort = Number(process.env.SMTP_PORT || 587);
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+        connectionTimeout: 15000,
+        greetingTimeout: 15000,
+        socketTimeout: 15000,
+      });
+
+      await transporter.sendMail({
+        from: `"${senderName}" <${smtpUser}>`,
+        to: email,
+        subject: 'Your PharmaScan Login OTP',
+        text: textBody,
+        html: htmlBody,
+      });
+    }
 
     otpStore.set(storeKey, {
       otpHash: hashOtp(otp, salt),
@@ -1134,6 +1202,7 @@ async function startServer() {
 
   if (!isProduction) {
     try {
+      const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: { middlewareMode: true },
         appType: 'spa',

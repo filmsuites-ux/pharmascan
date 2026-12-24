@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { PharmacyUserSession } from '../../types/pharmacy';
 import { sendOtpToPhone } from '../../services/authService';
+import { resolveApiUrl } from '../../services/networkClient';
 
 interface ShopLicenseVaultModalProps {
   isOpen: boolean;
@@ -78,7 +79,7 @@ export const ShopLicenseVaultModal: React.FC<ShopLicenseVaultModalProps> = ({
       return;
     }
     try {
-      const resp = await fetch('/api/auth/verify-otp', {
+      const resp = await fetch(resolveApiUrl('/api/auth/verify-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: cleanPhone, otp: otpValue.trim() }),
@@ -290,7 +291,7 @@ export const ShopLicenseVaultModal: React.FC<ShopLicenseVaultModalProps> = ({
                     <span>SMS OTP Sent to +91 {phone}</span>
                   </div>
                   <p className="text-[11px] text-slate-300">
-                    Enter the 6-digit confidential code sent to your mobile (or owner secret PIN 885616).
+                    Enter the 6-digit confidential code sent to your mobile.
                   </p>
                 </div>
               )}
